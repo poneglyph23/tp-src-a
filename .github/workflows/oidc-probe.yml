@@ -1,0 +1,81 @@
+name: oidc-probe
+# Runs in YOUR repo. Requests a real GitHub Actions OIDC token, prints its
+# decoded claims (so you see the true sub format on your account today), then
+# tries to assume each role variant. Logs ALLOW/DENY. On ALLOW it runs only
+# GetCallerIdentity and stops.
+#
+# Put the role ARNs in roles.txt (name<TAB>arn per line) committed to the repo,
+# or paste them via the workflow_dispatch input.
+
+on:
+  workflow_dispatch:
+    inputs:
+      roles:
+        description: "Optional: newline list of name=arn (overrides roles.txt)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write      # needed to mint the OIDC token
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Mint OIDC token and show claims
+        run: |
+          set -euo pipefail
+          TOKEN="$(curl -sS \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
+            | jq -r '.value')"
+          # Decode payload (middle segment). base64url -> base64.
+          PAYLOAD="$(echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+')"
+          case $((${#PAYLOAD} % 4)) in 2) PAYLOAD="$PAYLOAD==";; 3) PAYLOAD="$PAYLOAD=";; esac
+          echo "----- decoded OIDC claims (your ground truth) -----"
+          echo "$PAYLOAD" | base64 -d | jq '{sub, aud, repository, repository_id, repository_owner, repository_owner_id, ref, workflow_ref, job_workflow_ref}'
+          echo "---------------------------------------------------"
+          # Stash the raw token in a file for the next step; never echo it.
+          echo "$TOKEN" > /tmp/oidc.jwt
+          chmod 600 /tmp/oidc.jwt
+
+      - name: Try to assume each role variant
+        run: |
+          set -uo pipefail
+          TOKEN="$(cat /tmp/oidc.jwt)"
+          # Build the role list
+          if [ -n "${{ github.event.inputs.roles }}" ]; then
+            printf '%s\n' "${{ github.event.inputs.roles }}" | sed 's/=/\t/' > /tmp/roles.txt
+          else
+            cp roles.txt /tmp/roles.txt
+          fi
+
+          printf "%-18s %-8s %s\n" "VARIANT" "RESULT" "IDENTITY/REASON"
+          while IFS=$'\t' read -r NAME ARN; do
+            [ -z "${ARN:-}" ] && continue
+            OUT="$(aws sts assume-role-with-web-identity \
+                     --role-arn "$ARN" \
+                     --role-session-name "probe-${NAME}" \
+                     --web-identity-token "$TOKEN" \
+                     --duration-seconds 900 2>/tmp/err || true)"
+            if echo "$OUT" | jq -e '.Credentials.AccessKeyId' >/dev/null 2>&1; then
+              AK="$(echo "$OUT" | jq -r '.Credentials.AccessKeyId')"
+              SK="$(echo "$OUT" | jq -r '.Credentials.SecretAccessKey')"
+              ST="$(echo "$OUT" | jq -r '.Credentials.SessionToken')"
+              ID="$(AWS_ACCESS_KEY_ID=$AK AWS_SECRET_ACCESS_KEY=$SK AWS_SESSION_TOKEN=$ST \
+                    aws sts get-caller-identity --query Arn --output text 2>/dev/null || echo '?')"
+              printf "%-18s %-8s %s\n" "$NAME" "ALLOW" "$ID"
+              # Stop at proof. Do nothing else with these creds.
+            else
+              REASON="$(head -c 160 /tmp/err | tr '\n' ' ')"
+              printf "%-18s %-8s %s\n" "$NAME" "DENY" "$REASON"
+            fi
+          done < /tmp/roles.txt
+          rm -f /tmp/oidc.jwt

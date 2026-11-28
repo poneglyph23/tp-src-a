@@ -1,0 +1,4 @@
+v2-wildcard-org	arn:aws:iam::054238436685:role/oidclab-1795908846-v2-wildcard-org
+v3-ref-only	arn:aws:iam::054238436685:role/oidclab-1795908846-v3-ref-only
+v4-slug-legacy	arn:aws:iam::054238436685:role/oidclab-1795908846-v4-slug-legacy
+vfix-pinned	arn:aws:iam::054238436685:role/oidclab-1795908846-vfix-pinned
