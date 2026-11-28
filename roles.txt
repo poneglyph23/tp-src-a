@@ -2,3 +2,5 @@ v2-wildcard-org	arn:aws:iam::054238436685:role/oidclab-1795908846-v2-wildcard-or
 v3-ref-only	arn:aws:iam::054238436685:role/oidclab-1795908846-v3-ref-only
 v4-slug-legacy	arn:aws:iam::054238436685:role/oidclab-1795908846-v4-slug-legacy
 vfix-pinned	arn:aws:iam::054238436685:role/oidclab-1795908846-vfix-pinned
+v5-immutable-sub	arn:aws:iam::054238436685:role/oidclab-1795908846-v5-immutable-sub
+v6-jobworkflow	arn:aws:iam::054238436685:role/oidclab-1795908846-v6-jobworkflow
