@@ -1,0 +1,7 @@
+name: callerB
+on: { workflow_dispatch: {} }
+permissions: { id-token: write, contents: read }
+jobs:
+  call:
+    permissions: { id-token: write, contents: read }
+    uses: poneglyph23/tp-probe/.github/workflows/reusableB.yml@main
